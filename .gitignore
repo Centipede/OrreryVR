@@ -1,0 +1,29 @@
+# --- Build output ---
+cmake-build-*/
+build/
+out/
+*.o
+*.a
+*.so
+*.dylib
+
+# --- IDE ---
+.idea/
+.vscode/
+*.user
+
+# --- Third-party SPICE Toolkit: fetched, never vendored (see LICENSING.md) ---
+ThirdParty/cspice/
+ThirdParty/*.tar.Z
+ThirdParty/*.zip
+
+# --- SPICE kernels: large binaries, downloaded from NAIF ---
+Kernels/
+*.bsp
+*.tls
+*.tpc
+*.bpc
+
+# --- OS ---
+.DS_Store
+Thumbs.db
