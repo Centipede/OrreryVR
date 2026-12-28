@@ -21,9 +21,17 @@ Then you take the headset off, walk outside, and recognise it.
 
 ## Status
 
-Very early, but it builds and runs. `OrreryLibrary` and `OrrerySimulationServer`
-compile, link against CSPICE and print a correct Moon ephemeris; everything above
-that is still to come. This is a pet project, worked on intermittently.
+Early, but the astronomy works and is tested. `OrreryLibrary` answers "what is in
+the sky from this place at this time" — topocentric azimuth and elevation, J2000
+equatorial coordinates, range, angular diameter and phase, for bodies and for the
+hundred brightest stars — and `OrrerySimulationServer` prints it, including a
+five-day ghost-moon ribbon. It is not yet a server, and there is no frontend. This
+is a pet project, worked on intermittently.
+
+The test suite checks the frame chain against textbook identities that owe nothing
+to SPICE: Polaris's elevation equals the observer's latitude, stars culminate due
+south at `90° − latitude + declination`, circumpolar stars never set, and the Sun
+peaks at local solar noon.
 
 See [Documentation/Planning/0002-Build-And-Dependencies.md](Documentation/Planning/0002-Build-And-Dependencies.md)
 to get from a fresh clone to a running binary:
@@ -38,9 +46,9 @@ cmake -S . -B cmake-build-debug -G Ninja && cmake --build cmake-build-debug
 
 | Component | Role |
 |---|---|
-| `Apps/OrreryLibrary` | C++ core: SPICE wrapper, frames, time, orbit geometry. Engine-agnostic, no rendering. |
-| `Apps/OrrerySimulationServer` | Serves scene state to a front end. |
-| *(proof-of-concept client)* | Something cheap to iterate on — web or raylib. Not the product. |
+| `Apps/OrreryLibrary` | C++ core: observer, epoch, frames, the sky query, star catalogue. Engine-agnostic, no rendering. |
+| `Apps/OrrerySimulationServer` | Will serve scene state to a front end; currently a command-line read-out. |
+| *(verification frontend)* | A plain, information-rich WebGL app for development. Not the product. |
 | `Apps/OrreryVR-Unreal` | The real VR client. Deliberately deferred. |
 
 ## Ephemerides

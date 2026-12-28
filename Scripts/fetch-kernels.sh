@@ -19,7 +19,13 @@ readonly BASE="https://naif.jpl.nasa.gov/pub/naif/generic_kernels"
 readonly KERNELS=(
     "naif0012.tls:lsk/naif0012.tls:leap seconds, required for UTC -> ET conversion"
     "de440s.bsp:spk/planets/de440s.bsp:planetary ephemeris, 1849-2150"
+    "pck00011.tpc:pck/pck00011.tpc:body radii and IAU body-fixed frame orientations"
 )
+
+# Deliberately NOT fetched: earth_latest_high_prec.bpc. It gives the ITRF93 frame
+# instead of IAU_EARTH, but NAIF regenerates it continuously -- it cannot be
+# checksum-pinned, and the difference is well under an arcminute against a Moon 31
+# arcminutes wide. See Documentation/Planning/0003.
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT

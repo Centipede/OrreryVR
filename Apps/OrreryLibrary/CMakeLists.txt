@@ -6,9 +6,16 @@
 # MPL copyleft is per-file, so every source file added here needs the notice
 # above. See /LICENSING.md.
 
-add_library(OrreryLibrary
-        src/MoonSpike.cpp          # TEMPORARY -- scaffolding, see the header
+set(ORRERY_LIBRARY_SOURCES
+        src/SpiceError.cpp
+        src/SpiceGuard.cpp
+        src/Kernels.cpp
+        src/Epoch.cpp
+        src/Stars.cpp
+        src/Sky.cpp
 )
+
+add_library(OrreryLibrary ${ORRERY_LIBRARY_SOURCES})
 add_library(Orrery::OrreryLibrary ALIAS OrreryLibrary)
 
 # Deliberately no STATIC/SHARED: the type follows BUILD_SHARED_LIBS, which the
@@ -60,3 +67,37 @@ endif()
 install(TARGETS OrreryLibrary EXPORT OrreryTargets)
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated/" DESTINATION include)
+
+if(ORRERY_BUILD_TESTS AND PROJECT_IS_TOP_LEVEL)
+    # A static sibling, built from the same sources, used ONLY by the tests.
+    #
+    # This exists because of --exclude-libs,ALL above. That flag hides CSPICE's
+    # symbols inside a shared liborrery.so, which is exactly what we want for
+    # consumers -- but the tests also call CSPICE directly, to cross-check our own
+    # frame maths against azlcpo_c. Against a shared library the test executable
+    # would therefore link its OWN second copy of CSPICE, with a separate kernel
+    # pool and separate error settings: kernels furnished by the library would be
+    # invisible to the tests, and pxform_c would fail with SPICE(FRAMEDATANOTFOUND)
+    # while printing and aborting, because that second copy never had RETURN mode
+    # set. Linking the tests against a static build keeps everything in one unit
+    # sharing one SPICE state, whatever BUILD_SHARED_LIBS says.
+    add_library(OrreryLibraryForTests STATIC EXCLUDE_FROM_ALL ${ORRERY_LIBRARY_SOURCES})
+    add_library(Orrery::OrreryLibraryForTests ALIAS OrreryLibraryForTests)
+
+    target_include_directories(OrreryLibraryForTests PUBLIC
+            "${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
+    target_compile_definitions(OrreryLibraryForTests
+            PRIVATE ORRERY_KERNEL_DIR_DEFAULT="${ORRERY_KERNEL_DIR_DEFAULT}"
+            PUBLIC ORRERY_STATIC_DEFINE)
+
+    # PUBLIC, unlike the real library: the tests need SpiceUsr.h and, crucially,
+    # the same CSPICE instance.
+    target_link_libraries(OrreryLibraryForTests PUBLIC Orrery::CSPICE)
+
+    target_compile_options(OrreryLibraryForTests PRIVATE
+            -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+
+    add_subdirectory(tests)
+endif()

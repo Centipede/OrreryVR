@@ -36,10 +36,13 @@ Design pillars, in order of importance:
    moves *only* the Moon against fixed stars. Disentangling these two is the core
    lesson.
 5. **The Time Ribbon / ghost moons.** With a "24-hour lock" engaged, one click of
-   the time crank advances exactly one sidereal day: the stars and Sun snap back
-   to where they were, but the Moon has moved. Each click leaves a labelled ghost
-   Moon on the ring, so the user sees the staircase the Moon climbs at 20:00 night
-   after night.
+   the time crank advances one **civil day**: the Sun comes back to where it was,
+   so 20:00 is still 20:00, the stars have slipped about a degree, and the Moon has
+   moved about 13°. Each click leaves a labelled ghost Moon on the ring, so the user
+   sees the staircase the Moon climbs at 20:00 night after night.
+   (A *sidereal* day would freeze the stars instead and let the Sun drift — the two
+   cannot both hold, and the question "where is the Moon at eight in the evening?"
+   is a solar-time question. See `Documentation/Planning/0003`.)
 6. **Sound is data.** Clockwork ticks, gear thunks on engagement, per-body orbital
    whirs pitched by orbital period. Audio carries a large share of VR presence and
    is one reason the antique aesthetic was chosen.
@@ -69,6 +72,14 @@ OrreryVR-Unreal          (or -Unity) The real VR client. Deliberately deferred.
 
 C++ was chosen for the core both because SPICE is a C library and because the
 eventual engine binding is C++.
+
+**North star for the near term — the verification frontend.** Before any VR work, the
+aim is a deliberately plain WebGL app, for development rather than teaching: pick a
+body from a list; for Earth, type GPS coordinates and a date/time; the scene jumps to
+that vantage point and the mouse turns your head. **Information-rich, not pretty** —
+numbers on screen, so we can confirm the sky is right before anything is built to look
+beautiful. It is the instrument we check the maths with, not the product. Detail in
+`Documentation/Planning/0003-Observer-And-Sky-API.md`.
 
 ## 3. Repository layout
 

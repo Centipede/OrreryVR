@@ -101,9 +101,23 @@ only our own compilations. NAIF built `cspice.a` with default visibility, so
 without that linker flag a shared build re-exports the entire Toolkit: measured at
 **1057 dynamic symbols, 18 of them SPICE's own `_c` functions**, against an
 intended API of four. That is a real interposition hazard for a plugin loaded
-beside anything else linking SPICE. With the flag, the shared library exports
-exactly the four `ORRERY_API` functions. The flag is GNU ld / lld only, so it is
-probed with `check_linker_flag` rather than assumed.
+beside anything else linking SPICE. With the flag, the shared library exports only
+its `ORRERY_API` functions. The flag is GNU ld / lld only, so it is probed with
+`check_linker_flag` rather than assumed.
+
+**It has one consequence worth knowing about.** Because the flag hides CSPICE inside
+`liborrery.so`, anything else that links CSPICE gets its own second copy — with a
+separate kernel pool and separate error settings. The tests do exactly that, since
+they cross-check our frame maths against `azlcpo_c`. Against a shared library they
+failed with `SPICE(FRAMEDATANOTFOUND)`: kernels furnished by the library were
+invisible to the tests' copy, which had also never had RETURN mode set, so CSPICE
+printed and aborted.
+
+The fix is `OrreryLibraryForTests`, a static sibling built from the same sources and
+used only by the test executable, so tests and library code share one CSPICE
+instance whatever `BUILD_SHARED_LIBS` says. Both configurations are verified to pass
+the full suite. If you ever link CSPICE alongside a shared OrreryLibrary in
+production code, expect the same two-instance behaviour and load kernels into both.
 
 ## Toolchain findings (probed, not assumed)
 

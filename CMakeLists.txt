@@ -38,10 +38,17 @@ if(PROJECT_IS_TOP_LEVEL)
     endif()
 endif()
 
+option(ORRERY_BUILD_TESTS "Build the test suite (needs Catch2, fetched)" ON)
+
 include(OrreryCSPICE)
+
+if(ORRERY_BUILD_TESTS AND PROJECT_IS_TOP_LEVEL)
+    enable_testing()
+    include(OrreryTesting)
+endif()
 
 add_subdirectory(Apps/OrreryLibrary)
 add_subdirectory(Apps/OrrerySimulationServer)
 
 message(STATUS "Orrery VR ${PROJECT_VERSION} | C++${CMAKE_CXX_STANDARD} | "
-               "shared=${BUILD_SHARED_LIBS} | ${CMAKE_BUILD_TYPE}")
+               "shared=${BUILD_SHARED_LIBS} | tests=${ORRERY_BUILD_TESTS} | ${CMAKE_BUILD_TYPE}")
