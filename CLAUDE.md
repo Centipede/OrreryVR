@@ -84,25 +84,41 @@ components live under `Apps/`. Put new components there, not at the repo root.
 
 ## 4. Building
 
-CMake is **not on PATH**. The working toolchain is CLion's bundle:
+See `Documentation/Planning/0002-Build-And-Dependencies.md` for the full picture.
 
-```
-/home/rene/.local/share/JetBrains/Toolbox/apps/clion/bin/cmake/linux/x64/bin/cmake
-/home/rene/.local/share/JetBrains/Toolbox/apps/clion/bin/ninja/linux/x64/ninja
+```bash
+./Scripts/fetch-cspice.sh && ./Scripts/fetch-kernels.sh   # once per clone
+cmake -S . -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build cmake-build-debug
 ```
 
-CLion is the primary IDE, so keep everything CMake-native and CLion-friendly
-(no bespoke build scripts that CLion cannot introspect). Compiler: g++ 13.3.
-Build directories are named `cmake-build-debug` / `cmake-build-release` by CLion
-convention.
+System CMake 3.28.3 and ninja 1.11.1 are on PATH and are what we use. The tree
+keeps off CMake-4-only features so it also configures under the newer CMake CLion
+brings along. Minimum is 3.28.
+
+- **C++23**, `CXX_EXTENSIONS OFF`. Baseline compiler is stock g++ 13.3, so
+  `std::expected` is available but `std::print`, `deducing this` and `std::mdspan`
+  are **not** — do not reach for them. C++26 is not viable (probed; see 0002).
+- CLion is the primary IDE, so keep everything CMake-native and CLion-friendly
+  (no bespoke build scripts CLion cannot introspect). Build directories are named
+  `cmake-build-debug` / `cmake-build-release` by CLion convention.
+- CSPICE and kernels are **fetched, never committed**. A missing Toolkit fails
+  configuration with the script to run; `-DORRERY_FETCH_DEPS=ON` fetches
+  automatically instead.
+- Static by default; `-DBUILD_SHARED_LIBS=ON` works and is verified. Everything is
+  PIC so the static library still links into a third party's `.so`.
+- Note `--exclude-libs,ALL` in `Apps/OrreryLibrary/CMakeLists.txt`: without it a
+  shared build re-exports all of CSPICE. Do not remove it.
 
 ## 5. SPICE notes
 
 A working reference spike lives outside this repo at `/home/rene/Work/Test/Spice`
 (`test1.cpp` prints the Moon's state relative to Earth). Useful facts from it:
 
-- Link against `cspice` from `cspice/lib/libcspice.a`; headers in `cspice/include`,
-  entry point `SpiceUsr.h`.
+- **NAIF ships the archive as `lib/cspice.a`, not `lib/libcspice.a`.** The spike's
+  copy had been renamed so that `-lcspice` would work; we do not rename anything
+  inside NAIF's tree, and point `IMPORTED_LOCATION` at the real filename instead.
+  Headers in `cspice/include`, entry point `SpiceUsr.h`.
 - Minimum kernel set used so far:
   - `naif0012.tls` — leap seconds, required for UTC → ET conversion (5 KB)
   - `de440s.bsp` — solar system ephemeris (**32 MB**)
@@ -144,11 +160,10 @@ ever lands on Godot (MIT), revisiting copyleft is legitimate.
 
 ## 8. Open questions (not yet decided — ask, do not assume)
 
-- C++ standard for the project (the SPICE spike used C++23).
 - Proof-of-concept front end: web or raylib.
 - VR engine: Unreal, Unity or Godot, and whether OpenXR directly is viable.
 - Server ↔ client protocol, and whether the "server" is a process at all or
   merely a library boundary at first.
 - Scope of bodies: Sun + Moon + naked-eye planets, or more.
-- How CSPICE is fetched (CMake `FetchContent`, a script, a submodule-free
-  download step) and how kernels are located at runtime.
+- The real shape of the library API — the current `MoonSpike` is scaffolding and
+  says so.

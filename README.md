@@ -21,8 +21,18 @@ Then you take the headset off, walk outside, and recognise it.
 
 ## Status
 
-Very early. Repository skeleton and project decisions only — no implementation
-yet. This is a pet project, worked on intermittently.
+Very early, but it builds and runs. `OrreryLibrary` and `OrrerySimulationServer`
+compile, link against CSPICE and print a correct Moon ephemeris; everything above
+that is still to come. This is a pet project, worked on intermittently.
+
+See [Documentation/Planning/0002-Build-And-Dependencies.md](Documentation/Planning/0002-Build-And-Dependencies.md)
+to get from a fresh clone to a running binary:
+
+```bash
+./Scripts/fetch-cspice.sh && ./Scripts/fetch-kernels.sh
+cmake -S . -B cmake-build-debug -G Ninja && cmake --build cmake-build-debug
+./cmake-build-debug/Apps/OrrerySimulationServer/orrery-server
+```
 
 ## Planned structure
 

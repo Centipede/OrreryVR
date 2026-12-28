@@ -1,0 +1,12 @@
+# Pinned SHA-256 checksums for third-party downloads.
+#
+# NAIF publishes no checksums of its own, so these were recorded from a verified
+# download and are pinned deliberately. A mismatch means upstream changed: do not
+# repin without checking what changed and why.
+#
+# Verify by hand with:  sha256sum -c --ignore-missing Scripts/checksums.sha256
+#   (run from ThirdParty/.staging-cspice and ./Kernels respectively)
+#
+60a95b51a6472f1afe7e40d77ebdee43c12bb5b8823676ccc74692ddfede06ce  cspice.tar.Z
+678e32bdb5a744117a467cd9601cd6b373f0e9bc9bbde1371d5eee39600a039b  naif0012.tls
+c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2  de440s.bsp

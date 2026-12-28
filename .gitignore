@@ -27,3 +27,6 @@ Kernels/
 # --- OS ---
 .DS_Store
 Thumbs.db
+
+# --- fetch script staging ---
+ThirdParty/.staging-cspice/
