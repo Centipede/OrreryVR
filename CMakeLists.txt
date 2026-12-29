@@ -5,10 +5,12 @@
 # CMake CLion brings along.
 cmake_minimum_required(VERSION 3.28)
 
+# C as well as C++: raylib is a C library, and raygui's single implementation
+# unit is compiled as C so that its warnings are never ours to silence.
 project(OrreryVR
         VERSION 0.1.0
         DESCRIPTION "Celestial mechanics you can take hold of"
-        LANGUAGES CXX)
+        LANGUAGES CXX C)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -39,6 +41,7 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 option(ORRERY_BUILD_TESTS "Build the test suite (needs Catch2, fetched)" ON)
+option(ORRERY_BUILD_VISUALIZER "Build OrreryVisualizer (needs raylib, fetched)" ON)
 
 include(OrreryCSPICE)
 
@@ -50,5 +53,10 @@ endif()
 add_subdirectory(Apps/OrreryLibrary)
 add_subdirectory(Apps/OrrerySimulationServer)
 
+if(ORRERY_BUILD_VISUALIZER)
+    add_subdirectory(Apps/OrreryVisualizer)
+endif()
+
 message(STATUS "Orrery VR ${PROJECT_VERSION} | C++${CMAKE_CXX_STANDARD} | "
-               "shared=${BUILD_SHARED_LIBS} | tests=${ORRERY_BUILD_TESTS} | ${CMAKE_BUILD_TYPE}")
+               "shared=${BUILD_SHARED_LIBS} | tests=${ORRERY_BUILD_TESTS} | "
+               "visualizer=${ORRERY_BUILD_VISUALIZER} | ${CMAKE_BUILD_TYPE}")

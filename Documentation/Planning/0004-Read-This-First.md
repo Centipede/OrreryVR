@@ -77,8 +77,15 @@ An exploratory probe called `azlcpo_c` with `azccw=SPICETRUE, elplsz=SPICEFALSE`
 flags invert **the azimuth sense and the elevation sign together**, so the output was
 plausible — monotone, right magnitudes — and simply backwards. It reached a planning
 document before being caught, where it claimed ghost moons *sink* below the horizon on
-successive evenings. They **climb**: a young crescent pulls away from the Sun into the
-evening sky.
+successive evenings. They **climb**.
+
+The reason given alongside that correction was itself too glib, and drawing the ribbon
+on screen in 0005 showed why. "A young crescent pulls away from the Sun" describes only
+the back half of this window: illumination runs 0.081 → 0.028 → 0.003 → 0.009 → 0.046,
+so the Moon starts as an *old* crescent closing on the Sun, reaches new on 14 June, and
+only then becomes a young crescent moving away. The climb holds across the whole window;
+the tidy explanation does not. Watch for a correct number carrying a story that only
+fits part of it.
 
 Verified truth for 2026-06-12T20:00 onward from Copenhagen:
 
@@ -118,17 +125,67 @@ Unchecked by anything at all:
 
 > the other **93**
 
-**What to do about it:** spot-check against VizieR (Hipparcos/Tycho) — roughly an hour's
-work for the full hundred. Until that is done, treat any single star's position as
-indicative, and do not use an unverified star as an oracle for anything else. The moment
-the WebGL frontend draws a starfield a human will recognise, a wrong star becomes visible
-and embarrassing rather than merely latent.
+**What to do about it:** spot-check against VizieR or SIMBAD (Hipparcos/Tycho) — roughly
+an hour's work for the full hundred. Until that is done, treat any single star's position
+as indicative, and do not use an unverified star as an oracle for anything else.
+
+**Attempted and not achieved, 2026-12-29 (0005).** Two routes were tried.
+
+*Looking at the screen.* The plan was that recognising constellations in the visualizer
+would settle it faster than checking a hundred lines. It does not. Looking at the sky
+confirms that labelled bright stars are in the right *region* and in the right brightness
+order, and would catch a badly wrong right ascension. It cannot catch an error of half a
+degree, which is the size that matters, and the faint stars — the unlabelled majority —
+cannot be identified by eye at all. A plausible-looking starfield is not evidence.
+
+*A numeric comparison.* Blocked environmentally, not conceptually: the CDS TAP endpoints
+(SIMBAD and VizieR, several hosts and mirrors) return 404 or time out from this machine,
+while GitHub and NAIF are reachable. The query is written and ready; it needs a network
+that can reach CDS.
+
+So the item stands. What the visualizer *did* add is a live check of Polaris: elevation
+55.0552° against latitude 55.6761°, a difference of 0.621°, inside its 0.736° offset from
+the true pole. That is one more star confirmed by geometry rather than by assertion — and
+one is not ninety-three.
 
 ### 2.2 Magnitudes are cosmetic
 
 Visual magnitudes in the same table are used only for filtering and ordering. Nothing
 depends on their accuracy, and nothing tests them. If they ever drive rendering
 brightness, they need the same verification as the positions.
+
+### 1.4 raylib's `TextFormat` hands back a rotating buffer
+
+Found by reading the screen, not the code. The crosshair read-out printed `Dec` twice,
+in the wrong order, with one line missing entirely — and the values it did print were
+real values, just not the ones the labels claimed.
+
+`TextFormat` returns a pointer into a small ring of static buffers. Building an array of
+several results and drawing them afterwards silently overwrites the earliest ones:
+
+```cpp
+const char* lines[] = { TextFormat(...), TextFormat(...), ... };  // WRONG
+```
+
+Each result must be consumed before the next call. The fix was a lambda that draws one
+line immediately and advances the cursor.
+
+**Standing caution:** this is the same shape as 1.3 — output that looks like output.
+Nothing crashed, nothing warned, and every number on screen was a number the program had
+genuinely computed. The only symptom was a label that did not match its value, which is
+precisely what an instrument must never do. Any C API returning `const char*` from a
+formatting call deserves this suspicion.
+
+### 1.5 Prove a dependency pairing before writing against it
+
+raygui 5.0's header announces that it targets "raylib 6.1-dev", a *later* version than
+the 6.0 we pin, and raygui releases habitually lag raylib. That is a version mismatch on
+its face. It was tested before any UI was written: compiles, links with no undefined
+symbols, runs with a live GL context. No retreat needed.
+
+Worth keeping only as a habit: the cost of proving it was ten minutes, and the cost of
+discovering it after a day of UI work would have been the day. See 0005 for the retreat
+path that was prepared and not used.
 
 ---
 
@@ -158,3 +215,7 @@ Expect it; do not spend an afternoon rediscovering it.
   non-zero-precession assertion is worth more than the tightened margin beside it.
 - Catalogue data is not tested by transform tests. Say so out loud wherever data is
   introduced, and record what remains unverified.
+- Looking at a picture is not verification. It catches gross errors and hides the
+  interesting ones. Where a number can be compared against another number, compare it:
+  the visualizer's Moon read-out is checked against `orrery-server`, not against how
+  right it looks.
