@@ -132,6 +132,32 @@ through UTC, not by adding 86 400 seconds to a previous ET. Those differ across 
 leap second. The ribbon's question is "same clock time tomorrow", which is a civil
 question, so it is answered in civil time.
 
+### `dayStride`, and why weeks are days
+
+```cpp
+dailySeries(std::string_view firstUtc, int dayCount, int dayStride = 1);
+```
+
+`dayStride` is how many calendar days separate consecutive samples. It exists for
+the **Sun's** ribbon: a day of Sun ghosts at a fixed clock time is a single dot, so
+the Sun is sampled weekly, and a year of weekly samples draws the analemma.
+
+Three things about it are deliberate:
+
+- A week is **seven civil days**, not 604 800 seconds. The stride is applied to the
+  calendar for exactly the reason the step is, and crossing a leap day (2028-02-22
+  plus a week is 2028-02-29) is the same arithmetic as crossing a month boundary.
+- `dayCount` still counts **samples**, not days, so `dailySeries(utc, 10, 7)` is ten
+  epochs spanning nine weeks. Counting days instead would make the caller divide,
+  and a caller who forgets loses the far end of the ribbon silently.
+- A stride of zero or less is an **error**, not an infinite run of identical epochs.
+  That is the plausible-looking wrong answer available here.
+
+Sign still belongs to `dayCount`: negative counts step backwards, with the stride
+keeping its size. A two-sided ribbon is therefore two calls, one each way, and the
+caller reconciles the present instant that both of them contain. The visualizer
+does that in `visualizer/Ribbon.hpp`, under test.
+
 ## Stars
 
 Stars are in from the start, and the reason is testing rather than scenery.

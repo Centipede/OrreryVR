@@ -42,7 +42,17 @@ std::expected<std::string, SpiceError> Epoch::toUtc(int decimals) const {
     return std::string{buffer.data()};
 }
 
-std::expected<std::vector<Epoch>, SpiceError> dailySeries(std::string_view firstUtc, int dayCount) {
+std::expected<std::vector<Epoch>, SpiceError> dailySeries(std::string_view firstUtc, int dayCount,
+                                                          int dayStride) {
+    if (dayStride < 1) {
+        return std::unexpected(SpiceError{
+            .shortMessage = "ORRERY(BADDAYSTRIDE)",
+            .longMessage = "dayStride must be at least 1; got " + std::to_string(dayStride) +
+                           ". Use a negative dayCount to step backwards.",
+            .context = "dailySeries",
+        });
+    }
+
     const auto first = Epoch::fromUtc(firstUtc);
     if (!first) {
         return std::unexpected(first.error());
@@ -67,7 +77,7 @@ std::expected<std::vector<Epoch>, SpiceError> dailySeries(std::string_view first
     }
     const std::string timeOfDay = normalised->substr(11);  // past "YYYY-MM-DDT"
 
-    const int step = (dayCount < 0) ? -1 : 1;
+    const int step = (dayCount < 0) ? -dayStride : dayStride;
     const int steps = (dayCount < 0) ? -dayCount : dayCount;
 
     std::vector<Epoch> epochs;

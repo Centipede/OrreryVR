@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -29,10 +31,13 @@
 #include <orrery/Sky.hpp>
 
 #include <visualizer/Projection.hpp>
+#include <visualizer/Ribbon.hpp>
 
 namespace {
 
 using orreryvis::Horizon;
+using orreryvis::RibbonSlot;
+using orreryvis::RibbonUnit;
 using orreryvis::Vec3;
 
 constexpr int kDefaultWidth = 1400;
@@ -55,9 +60,21 @@ constexpr Color kMeridian{96, 82, 52, 255};
 constexpr Color kStar{226, 230, 240, 255};
 constexpr Color kSunColour{255, 214, 120, 255};
 constexpr Color kMoonColour{222, 222, 212, 255};
-constexpr Color kGhost{120, 150, 190, 255};
 constexpr Color kReadout{198, 166, 100, 255};
 constexpr Color kWarning{232, 120, 90, 255};
+
+// Each ribbon gets its own hue so the two can be told apart where they overlap,
+// and each side of now gets its own shade of that hue. The sign is in the label
+// too; colour alone would be a thing to memorise rather than to read.
+constexpr Color kMoonGhostFuture{120, 150, 190, 255};  // cool blue, ahead
+constexpr Color kMoonGhostPast{150, 125, 185, 255};    // violet, behind
+constexpr Color kSunGhostFuture{245, 200, 110, 255};   // bright brass, ahead
+constexpr Color kSunGhostPast{214, 142, 92, 255};      // tarnished copper, behind
+
+// About how many ghosts on one ribbon may carry a label. The Moon's twenty nights
+// all fit; a year of weekly Sun samples is 104 and gets thinned, because a
+// hundred dates on screen is noise and noise on an instrument is a defect.
+constexpr int kMaximumGhostLabels = 20;
 
 /// Everything the user can change that alters what the sky looks like.
 struct Controls {
@@ -65,8 +82,12 @@ struct Controls {
     float longitude = 12.5683f;  // east-positive
     char utc[40] = "2026-06-12T20:00:00";
     float starMagnitudeLimit = 5.0f;
-    int ghostDays = 5;
-    bool showGhosts = true;
+    // The two ribbons, each in the unit that makes it legible: the Moon marches
+    // about 13 degrees a day, the Sun barely moves in a day and needs weeks.
+    int moonRibbonDays = 10;    // +/- civil days
+    int sunRibbonWeeks = 10;    // +/- civil weeks
+    bool showMoonRibbon = true;
+    bool showSunRibbon = true;
     bool showGrid = true;
     bool showBelowHorizon = true;
     bool exaggerateDiscs = true;
@@ -74,15 +95,30 @@ struct Controls {
     bool apparent = true;  // LT+S, versus raw geometry
 };
 
-/// True when a change requires asking the library again, rather than merely
-/// redrawing. Deliberately exact float comparison: we want "did this value move
-/// at all", not "is it close".
-bool skyInputsDiffer(const Controls& left, const Controls& right) {
+/// True when the place, instant or aberration moved, so everything the library
+/// told us is stale. Deliberately exact float comparison: we want "did this value
+/// move at all", not "is it close".
+bool vantageDiffers(const Controls& left, const Controls& right) {
     return left.latitude != right.latitude || left.longitude != right.longitude ||
-           std::strcmp(left.utc, right.utc) != 0 ||
-           left.starMagnitudeLimit != right.starMagnitudeLimit ||
-           left.ghostDays != right.ghostDays || left.showGhosts != right.showGhosts ||
-           left.apparent != right.apparent;
+           std::strcmp(left.utc, right.utc) != 0 || left.apparent != right.apparent;
+}
+
+/// True when the instant's own snapshot needs recomputing.
+bool skyInputsDiffer(const Controls& left, const Controls& right) {
+    return vantageDiffers(left, right) ||
+           left.starMagnitudeLimit != right.starMagnitudeLimit;
+}
+
+/// True when the ribbons need recomputing.
+///
+/// Separate from the snapshot on purpose. A year of weekly Sun samples is a
+/// hundred-odd ephemeris lookups, and dragging the magnitude slider has no
+/// business paying for them.
+bool ribbonInputsDiffer(const Controls& left, const Controls& right) {
+    return vantageDiffers(left, right) || left.moonRibbonDays != right.moonRibbonDays ||
+           left.sunRibbonWeeks != right.sunRibbonWeeks ||
+           left.showMoonRibbon != right.showMoonRibbon ||
+           left.showSunRibbon != right.showSunRibbon;
 }
 
 /// One thing in the sky, flattened for drawing.
@@ -101,21 +137,51 @@ struct Drawable {
     bool isStar = true;
 };
 
+/// One echo of one body on the Time Ribbon.
+///
+/// It carries its body's identity and its own colour because there is more than
+/// one ribbon now: a Sun ghost and a Moon ghost are the same shape of data and
+/// must not be the same thing on screen.
 struct Ghost {
-    std::string label;
+    std::string label;        ///< what is drawn beside it; empty when thinned out
+    std::string offsetLabel;  ///< always filled: "+3 d", "-7 w"
+    std::string date;         ///< always filled: the civil date of this sample
+    std::string body;         ///< the NAIF name, so a third ribbon needs no new field
     Horizon horizon{};
+    Color colour{};
+    double opacity = 1.0;
+    double angularDiameterDegrees = 0.0;
     double illuminatedFraction = 0.0;
 };
 
+/// The sky at the instant on the clock.
 struct Scene {
     std::vector<Drawable> objects;
-    std::vector<Ghost> ghosts;
     std::string epochUtc;
+    std::string error;
+};
+
+/// Both ribbons, flattened into one list. The Sun's samples come first so that
+/// Moon ghosts draw over them where the two cross.
+struct Ribbons {
+    std::vector<Ghost> ghosts;
     std::string error;
 };
 
 Horizon toHorizon(const orrery::HorizonCoordinates& coordinates) {
     return Horizon{coordinates.azimuthDegrees, coordinates.elevationDegrees};
+}
+
+orrery::Observer observerFrom(const Controls& controls) {
+    return orrery::Observer::on(
+        orrery::body::earth(),
+        orrery::SurfaceLocation{.latitudeDegrees = static_cast<double>(controls.latitude),
+                                .longitudeDegrees = static_cast<double>(controls.longitude),
+                                .altitudeMetres = 0.0});
+}
+
+orrery::Aberration aberrationFrom(const Controls& controls) {
+    return controls.apparent ? orrery::Aberration::Apparent : orrery::Aberration::Geometric;
 }
 
 Scene computeScene(const Controls& controls) {
@@ -128,14 +194,8 @@ Scene computeScene(const Controls& controls) {
     }
     scene.epochUtc = epoch->toUtc(0).value_or(controls.utc);
 
-    const orrery::Observer observer = orrery::Observer::on(
-        orrery::body::earth(),
-        orrery::SurfaceLocation{.latitudeDegrees = static_cast<double>(controls.latitude),
-                                .longitudeDegrees = static_cast<double>(controls.longitude),
-                                .altitudeMetres = 0.0});
-
-    const orrery::Aberration aberration =
-        controls.apparent ? orrery::Aberration::Apparent : orrery::Aberration::Geometric;
+    const orrery::Observer observer = observerFrom(controls);
+    const orrery::Aberration aberration = aberrationFrom(controls);
 
     const orrery::SkyRequest request{
         .bodies = {orrery::body::sun(), orrery::body::moon()},
@@ -182,40 +242,128 @@ Scene computeScene(const Controls& controls) {
         });
     }
 
-    if (!controls.showGhosts || controls.ghostDays < 2) {
-        return scene;
+    return scene;
+}
+
+/// One ribbon: one body, sampled at the same clock time either side of now.
+///
+/// Civil days throughout, never 86 400 seconds -- see pillar §5 and 0003. Two
+/// calls to dailySeries because it only walks one way from its start, and
+/// ribbonSlots() reconciles them.
+void appendRibbon(Ribbons& ribbons, const orrery::Observer& observer, const Controls& controls,
+                  const orrery::Body& body, RibbonUnit unit, int halfSpan, Color pastColour,
+                  Color futureColour) {
+    if (halfSpan < 1) {
+        return;
     }
 
-    // The Time Ribbon: the Moon at the same clock time on successive civil days.
-    // Civil, not sidereal -- see pillar §5 and 0003.
-    const auto ribbon = orrery::dailySeries(controls.utc, controls.ghostDays);
-    if (!ribbon) {
-        scene.error = ribbon.error().describe();
-        return scene;
+    const int samples = orreryvis::halfSeriesCount(halfSpan);
+    const int stride = orreryvis::daysPerSample(unit);
+
+    const auto past = orrery::dailySeries(controls.utc, -samples, stride);
+    const auto future = orrery::dailySeries(controls.utc, samples, stride);
+    if (!past || !future) {
+        ribbons.error = past ? future.error().describe() : past.error().describe();
+        return;
     }
 
-    const auto ghosts = observeSeries(
-        observer, *ribbon,
-        orrery::SkyRequest{.bodies = {orrery::body::moon()}, .aberration = aberration});
-    if (!ghosts) {
-        scene.error = ghosts.error().describe();
-        return scene;
+    const orrery::SkyRequest request{.bodies = {body}, .aberration = aberrationFrom(controls)};
+    const auto pastSky = observeSeries(observer, *past, request);
+    const auto futureSky = observeSeries(observer, *future, request);
+    if (!pastSky || !futureSky) {
+        ribbons.error = pastSky ? futureSky.error().describe() : pastSky.error().describe();
+        return;
     }
 
-    for (const orrery::SkySnapshot& snapshot : *ghosts) {
+    for (const RibbonSlot& slot : orreryvis::ribbonSlots(halfSpan, halfSpan)) {
+        // Offset zero is the present instant, where the real body is already
+        // drawn. Skipping it by OFFSET rather than by index is the whole reason
+        // this loop reads the way it does: after the merge, index zero is the far
+        // past, and skipping that would drop a real ghost and leave a duplicate
+        // sitting on the real body.
+        if (slot.offset == 0) {
+            continue;
+        }
+
+        const std::vector<orrery::SkySnapshot>& half = slot.fromPast ? *pastSky : *futureSky;
+        if (slot.index >= half.size()) {
+            continue;
+        }
+        const orrery::SkySnapshot& snapshot = half[slot.index];
         if (snapshot.bodies.empty() || !snapshot.bodies.front().horizon) {
             continue;
         }
-        const orrery::Apparition& moon = snapshot.bodies.front();
-        std::string stamp = snapshot.epoch.toUtc(0).value_or("?");
-        scene.ghosts.push_back(Ghost{
-            .label = stamp.substr(0, 10),  // the date alone: the time is the same
-            .horizon = toHorizon(*moon.horizon),
-            .illuminatedFraction = moon.illuminatedFraction,
+        const orrery::Apparition& apparition = snapshot.bodies.front();
+
+        const std::string stamp = snapshot.epoch.toUtc(0).value_or("?");
+        const std::string date = stamp.substr(0, 10);  // the time is the same on all of them
+        const std::string offsetLabel = orreryvis::formatOffset(slot.offset, unit);
+
+        // Offset and date together: the offset says which side of now this is
+        // without arithmetic, the date says which night to walk outside on.
+        std::string label;
+        if (orreryvis::shouldLabel(slot.offset, halfSpan, halfSpan, kMaximumGhostLabels)) {
+            label = offsetLabel + "  " + date;
+        }
+
+        ribbons.ghosts.push_back(Ghost{
+            .label = std::move(label),
+            .offsetLabel = offsetLabel,
+            .date = date,
+            .body = apparition.body.naifName(),
+            .horizon = toHorizon(*apparition.horizon),
+            .colour = slot.fromPast ? pastColour : futureColour,
+            .opacity = orreryvis::ghostOpacity(slot.offset, halfSpan),
+            .angularDiameterDegrees = apparition.angularDiameterDegrees,
+            .illuminatedFraction = apparition.illuminatedFraction,
         });
     }
+}
 
-    return scene;
+/// Both ribbons. Recomputed independently of the instant's own snapshot, because
+/// a year of weekly Sun samples is a hundred-odd ephemeris lookups.
+Ribbons computeRibbons(const Controls& controls) {
+    Ribbons ribbons;
+    const orrery::Observer observer = observerFrom(controls);
+
+    // The Sun first, so Moon ghosts draw over Sun ghosts where they cross.
+    if (controls.showSunRibbon) {
+        appendRibbon(ribbons, observer, controls, orrery::body::sun(), RibbonUnit::Weeks,
+                     controls.sunRibbonWeeks, kSunGhostPast, kSunGhostFuture);
+    }
+    if (controls.showMoonRibbon) {
+        appendRibbon(ribbons, observer, controls, orrery::body::moon(), RibbonUnit::Days,
+                     controls.moonRibbonDays, kMoonGhostPast, kMoonGhostFuture);
+    }
+    return ribbons;
+}
+
+/// Prints the ribbons as text and opens no window.
+///
+/// Here so the ribbon can be checked against `orrery-server` the way the panel's
+/// numbers were: two paths, one answer. Reading positions off a drawing is not
+/// verification -- 0004 section 4 -- and ghosts, unlike the real bodies, are not
+/// pickable under the crosshair. It also means the ribbon can be checked on a
+/// machine with no window system.
+void printRibbons(const Controls& controls) {
+    const Ribbons ribbons = computeRibbons(controls);
+    if (!ribbons.error.empty()) {
+        std::cerr << "Failed to build the ribbons: " << ribbons.error << '\n';
+        return;
+    }
+
+    std::printf("site %.4f, %.4f (east-positive)   clock %s UTC\n",
+                static_cast<double>(controls.latitude), static_cast<double>(controls.longitude),
+                controls.utc);
+    std::printf("moon +/- %d civil days, sun +/- %d civil weeks, %zu ghosts\n\n",
+                controls.moonRibbonDays, controls.sunRibbonWeeks, ribbons.ghosts.size());
+    std::printf("%-6s %-7s %-12s %10s %10s %8s\n", "body", "offset", "date", "azimuth",
+                "elevation", "illum");
+    for (const Ghost& ghost : ribbons.ghosts) {
+        std::printf("%-6s %-7s %-12s %10.4f %10.4f %8.3f\n", ghost.body.c_str(),
+                    ghost.offsetLabel.c_str(), ghost.date.c_str(), ghost.horizon.azimuthDegrees,
+                    ghost.horizon.elevationDegrees, ghost.illuminatedFraction);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -317,11 +465,33 @@ float starRadius(double magnitude) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const auto kernelDirectory = orrery::defaultKernelDirectory();
     if (const auto loaded = orrery::loadKernels(kernelDirectory); !loaded) {
         std::cerr << "Failed to load kernels: " << loaded.error().describe() << '\n';
         return 1;
+    }
+
+    // orrery-visualizer --print-ribbon [latitude longitude utc [moonDays sunWeeks]]
+    if (argc > 1 && std::strcmp(argv[1], "--print-ribbon") == 0) {
+        Controls controls;
+        if (argc > 2) {
+            controls.latitude = std::strtof(argv[2], nullptr);
+        }
+        if (argc > 3) {
+            controls.longitude = std::strtof(argv[3], nullptr);
+        }
+        if (argc > 4) {
+            std::snprintf(controls.utc, sizeof(controls.utc), "%s", argv[4]);
+        }
+        if (argc > 5) {
+            controls.moonRibbonDays = static_cast<int>(std::strtol(argv[5], nullptr, 10));
+        }
+        if (argc > 6) {
+            controls.sunRibbonWeeks = static_cast<int>(std::strtol(argv[6], nullptr, 10));
+        }
+        printRibbons(controls);
+        return 0;
     }
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
@@ -334,6 +504,7 @@ int main() {
     Controls controls;
     Controls previousControls = controls;
     Scene scene = computeScene(controls);
+    Ribbons ribbons = computeRibbons(controls);
 
     // The camera's aim is held in the same units the sky API speaks, so the
     // read-out under the crosshair needs no conversion and cannot drift from what
@@ -424,15 +595,10 @@ int main() {
             }
         }
 
-        // Ghost moons first, so the real Moon draws over them.
-        for (std::size_t index = 0; index < scene.ghosts.size(); ++index) {
-            // Index 0 is the present instant, where the real Moon is already
-            // drawn. Drawing a ghost there too stacks two labels on one spot and
-            // suggests the ribbon has an extra sample that it does not.
-            if (index == 0) {
-                continue;
-            }
-            const Ghost& ghost = scene.ghosts[index];
+        // The ribbons first, so the real Sun and Moon draw over their own echoes.
+        // The present instant is already absent from this list -- it is skipped by
+        // offset where the ribbon is built, not by index here.
+        for (const Ghost& ghost : ribbons.ghosts) {
             if (!controls.showBelowHorizon && ghost.horizon.elevationDegrees < 0.0) {
                 continue;
             }
@@ -441,12 +607,35 @@ int main() {
             if (!spot.visible) {
                 continue;
             }
-            const unsigned char fade =
-                static_cast<unsigned char>(200 - std::min<std::size_t>(index, 6) * 22);
-            const Color colour{kGhost.r, kGhost.g, kGhost.b, fade};
-            DrawCircleLinesV(spot.position, 7.0f, colour);
-            DrawText(ghost.label.c_str(), static_cast<int>(spot.position.x) + 10,
-                     static_cast<int>(spot.position.y) - 6, 12, colour);
+
+            double opacity = ghost.opacity;
+            if (ghost.horizon.elevationDegrees < 0.0) {
+                opacity *= 0.45;  // underground, as the real bodies are dimmed
+            }
+            const Color colour{ghost.colour.r, ghost.colour.g, ghost.colour.b,
+                               static_cast<unsigned char>(235.0 * opacity)};
+
+            if (ghost.body == "SUN") {
+                // Sun ghosts are discs at the same scaled diameter as the real Sun,
+                // because the knot they form IS the lesson: a day apart they
+                // overlap, a week apart they barely separate. Rings would read as a
+                // string of beads and overstate the motion.
+                const double scale =
+                    controls.exaggerateDiscs ? static_cast<double>(controls.discScale) : 1.0;
+                const float radius = std::max(
+                    2.0f, screenRadiusForAngle(direction, ghost.angularDiameterDegrees * scale,
+                                               viewDirection, camera));
+                DrawCircleV(spot.position, radius, Color{colour.r, colour.g, colour.b,
+                                                         static_cast<unsigned char>(colour.a / 3)});
+                DrawCircleLinesV(spot.position, radius, colour);
+            } else {
+                DrawCircleLinesV(spot.position, 7.0f, colour);
+            }
+
+            if (!ghost.label.empty()) {
+                DrawText(ghost.label.c_str(), static_cast<int>(spot.position.x) + 10,
+                         static_cast<int>(spot.position.y) - 6, 12, colour);
+            }
         }
 
         // Stars, then bodies on top.
@@ -637,10 +826,17 @@ int main() {
 
         GuiLine(row(14.0f), nullptr);
         GuiLabel(row(18.0f), "TIME RIBBON");
-        GuiCheckBox({left, cursorY, 16.0f, 16.0f}, "ghost moons", &controls.showGhosts);
+        GuiLabel(row(16.0f), "same clock time, civil days either way");
+        GuiCheckBox({left, cursorY, 16.0f, 16.0f}, "moon ghosts", &controls.showMoonRibbon);
         cursorY += 22.0f;
-        GuiSpinner(row(24.0f), nullptr, &controls.ghostDays, 2, 30, false);
-        GuiLabel(row(16.0f), "civil days at this clock time");
+        GuiLabel(row(16.0f), TextFormat("moon  +/- %d days", controls.moonRibbonDays));
+        GuiSpinner(row(24.0f), nullptr, &controls.moonRibbonDays, 0, 30, false);
+        GuiCheckBox({left, cursorY, 16.0f, 16.0f}, "sun ghosts", &controls.showSunRibbon);
+        cursorY += 22.0f;
+        // Weeks, not days: a day of Sun ghosts is one dot. 52 either way is two
+        // full analemmas, which is the point at which the shape is unmistakable.
+        GuiLabel(row(16.0f), TextFormat("sun   +/- %d weeks", controls.sunRibbonWeeks));
+        GuiSpinner(row(24.0f), nullptr, &controls.sunRibbonWeeks, 0, 52, false);
 
         GuiLine(row(14.0f), nullptr);
         GuiLabel(row(18.0f), "UNDER THE CROSSHAIR");
@@ -682,19 +878,30 @@ int main() {
         // normalises them.
         DrawText(TextFormat("epoch  %s UTC", scene.epochUtc.c_str()), static_cast<int>(panelX) + 12,
                  height - 42, 14, kReadout);
-        DrawText(TextFormat("%zu objects, %zu ghosts", scene.objects.size(), scene.ghosts.size()),
+        DrawText(TextFormat("%zu objects, %zu ghosts", scene.objects.size(), ribbons.ghosts.size()),
                  static_cast<int>(panelX) + 12, height - 24, 14, kMeridian);
 
-        if (!scene.error.empty()) {
+        const std::string& error = scene.error.empty() ? ribbons.error : scene.error;
+        if (!error.empty()) {
             DrawRectangle(0, height - 26, width - kPanelWidth, 26, Color{40, 12, 12, 230});
-            DrawText(scene.error.c_str(), 10, height - 20, 14, kWarning);
+            DrawText(error.c_str(), 10, height - 20, 14, kWarning);
         }
 
         EndDrawing();
 
         // -- recompute -----------------------------------------------------
-        if (skyInputsDiffer(controls, previousControls)) {
+        // Two caches, asked separately. The ribbons are much the more expensive of
+        // the two -- a year of weekly Sun samples is a hundred-odd lookups -- and
+        // nothing about the star magnitude limit can change them.
+        const bool skyStale = skyInputsDiffer(controls, previousControls);
+        const bool ribbonsStale = ribbonInputsDiffer(controls, previousControls);
+        if (skyStale) {
             scene = computeScene(controls);
+        }
+        if (ribbonsStale) {
+            ribbons = computeRibbons(controls);
+        }
+        if (skyStale || ribbonsStale) {
             previousControls = controls;
         }
     }

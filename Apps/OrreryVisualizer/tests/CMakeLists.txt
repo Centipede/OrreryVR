@@ -6,6 +6,7 @@
 
 add_executable(OrreryVisualizerTests
         ProjectionTests.cpp
+        RibbonTests.cpp
 )
 
 target_link_libraries(OrreryVisualizerTests PRIVATE
