@@ -154,6 +154,10 @@ A working reference spike lives outside this repo at `/home/rene/Work/Test/Spice
 - When a decision touches the pillars in §1, say which pillar it serves.
 - Correctness of the astronomy is non-negotiable: if a shortcut would make the
   simulated sky disagree with the real sky, flag it rather than take it.
+- **Read `Documentation/Planning/0004-Read-This-First.md` before extending the
+  library or trusting a number it prints.** It is the living list of traps already
+  paid for and of data not yet verified (notably: 93 of the 100 star positions are
+  unchecked). Append to it whenever a test catches something reasoning did not.
 
 ## 7. Licensing (decided — see `LICENSING.md`)
 
