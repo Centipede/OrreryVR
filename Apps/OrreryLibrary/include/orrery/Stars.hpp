@@ -32,9 +32,16 @@ struct FixedStar {
 /// The brightest stars, ordered by magnitude. Compiled in: a few kilobytes, so no
 /// fetch script and no runtime dependency.
 ///
-/// Positions are rounded published J2000 catalogue values (Yale Bright Star /
-/// Hipparcos lineage), good to roughly an arcsecond, which is far finer than
-/// anything this application displays.
+/// Positions are rounded J2000 values of the standard catalogue lineage (Yale
+/// Bright Star / Hipparcos). **They were written from knowledge of those
+/// catalogues, not transcribed from a file, and most of them are unverified.**
+///
+/// Seven -- Polaris, Arcturus, Vega, Aldebaran, Sirius, Capella and Canopus -- are
+/// pinned by independent geometry in the tests. The other 93 are not, and no test
+/// here can catch a wrong entry: the frame-chain tests validate the transform, and
+/// a star with the wrong right ascension transforms exactly as correctly as a
+/// right one. Treat an individual position as indicative until that is settled;
+/// see Documentation/Planning/0004-Read-This-First.md.
 [[nodiscard]] ORRERY_API std::span<const FixedStar> brightStars();
 
 }  // namespace orrery

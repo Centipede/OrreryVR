@@ -52,8 +52,16 @@ private:
 /// answered in civil time.
 ///
 /// `dayCount` may be negative to step backwards, giving the "yesterday" ghosts.
+///
+/// `dayStride` is how many calendar days separate consecutive samples, so a stride
+/// of 7 gives the same weekday at the same clock time week after week -- what the
+/// Sun's ribbon wants, since a day of Sun ghosts is a single dot. The stride is
+/// applied to the calendar for the same reason the step is: a week is seven civil
+/// days, not 604 800 seconds. `dayCount` still counts *samples*, not days, so
+/// `dailySeries(utc, 10, 7)` returns ten epochs spanning nine weeks. A stride of
+/// zero or less is an error rather than an infinite stack of identical epochs.
 [[nodiscard]] ORRERY_API std::expected<std::vector<Epoch>, SpiceError>
-dailySeries(std::string_view firstUtc, int dayCount);
+dailySeries(std::string_view firstUtc, int dayCount, int dayStride = 1);
 
 /// Epochs at even intervals of elapsed time. Use this for sweeping hours, where
 /// Earth's rotation dominates; use dailySeries for the day-to-day staircase.

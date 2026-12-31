@@ -62,11 +62,12 @@ Deliberate ordering of work:
 ```
 OrreryLibrary            C++ core: SPICE wrapper, bodies, frames, time, orbit
                          geometry, "ghost" sampling. Engine-agnostic, no rendering.
-OrrerySimulationServer   Serves scene state (positions, rings, time scrubbing) to
-                         whatever front end is attached.
-<proof-of-concept front end>  Something simple and fast to iterate: web-based or
-                         raylib. NOT the real product — a way to see the maths move
-                         and validate the interaction model cheaply.
+OrreryVisualizer         raylib + raygui verification front end. Links the library
+                         DIRECTLY — no server, no protocol. NOT the real
+                         product: a way to see the maths move and check it cheaply.
+OrrerySimulationServer   Kept but FROZEN. A command-line read-out of the same API,
+                         useful as a text oracle when the screen looks wrong. No
+                         further coding until a separate process is actually needed.
 OrreryVR-Unreal          (or -Unity) The real VR client. Deliberately deferred.
 ```
 
@@ -74,19 +75,24 @@ C++ was chosen for the core both because SPICE is a C library and because the
 eventual engine binding is C++.
 
 **North star for the near term — the verification frontend.** Before any VR work, the
-aim is a deliberately plain WebGL app, for development rather than teaching: pick a
-body from a list; for Earth, type GPS coordinates and a date/time; the scene jumps to
-that vantage point and the mouse turns your head. **Information-rich, not pretty** —
-numbers on screen, so we can confirm the sky is right before anything is built to look
-beautiful. It is the instrument we check the maths with, not the product. Detail in
-`Documentation/Planning/0003-Observer-And-Sky-API.md`.
+aim is a deliberately plain app, for development rather than teaching: type GPS
+coordinates and a date/time, and the mouse turns your head at that vantage point.
+**Information-rich, not pretty** — numbers on screen, so we can confirm the sky is
+right before anything is built to look beautiful. It is the instrument we check the
+maths with, not the product. It exists now as `OrreryVisualizer`; see
+`Documentation/Planning/0005-Visualizer.md`, and 0003 for the API beneath it.
+
+Because the visualizer links the library directly rather than talking to a server,
+**the library's public API is already the surface an engine would bind to**. Treat a
+change to it as a change to the product, not to a prototype.
 
 ## 3. Repository layout
 
 ```
 ./Documentation/Planning/   Markdown files establishing the road ahead
 ./Apps/OrreryLibrary/       }
-./Apps/OrrerySimulationServer/  } one directory per buildable component
+./Apps/OrreryVisualizer/    } one directory per buildable component
+./Apps/OrrerySimulationServer/  }
 ./Apps/OrreryVR-Unreal/     }
 ```
 
@@ -98,7 +104,8 @@ components live under `Apps/`. Put new components there, not at the repo root.
 See `Documentation/Planning/0002-Build-And-Dependencies.md` for the full picture.
 
 ```bash
-./Scripts/fetch-cspice.sh && ./Scripts/fetch-kernels.sh   # once per clone
+sudo apt install libxrandr-dev libxinerama-dev libxi-dev libxcursor-dev  # for raylib
+./Scripts/fetch-cspice.sh && ./Scripts/fetch-kernels.sh                 # once per clone
 cmake -S . -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build cmake-build-debug
 ```
@@ -120,6 +127,11 @@ brings along. Minimum is 3.28.
   PIC so the static library still links into a third party's `.so`.
 - Note `--exclude-libs,ALL` in `Apps/OrreryLibrary/CMakeLists.txt`: without it a
   shared build re-exports all of CSPICE. Do not remove it.
+- raylib and raygui are fetched too, pinned by SHA-256, but only from inside
+  `Apps/OrreryVisualizer`. `-DORRERY_BUILD_VISUALIZER=OFF` skips the visualizer and
+  downloads nothing — that is the configuration an engine plugin build wants.
+  Without the X11 extension headers above, configuration fails inside GLFW with an
+  error that does not name the fix. See 0005.
 
 ## 5. SPICE notes
 
@@ -154,6 +166,10 @@ A working reference spike lives outside this repo at `/home/rene/Work/Test/Spice
 - When a decision touches the pillars in §1, say which pillar it serves.
 - Correctness of the astronomy is non-negotiable: if a shortcut would make the
   simulated sky disagree with the real sky, flag it rather than take it.
+- **Read `Documentation/Planning/0004-Read-This-First.md` before extending the
+  library or trusting a number it prints.** It is the living list of traps already
+  paid for and of data not yet verified (notably: 93 of the 100 star positions are
+  unchecked). Append to it whenever a test catches something reasoning did not.
 
 ## 7. Licensing (decided — see `LICENSING.md`)
 
@@ -171,10 +187,17 @@ ever lands on Godot (MIT), revisiting copyleft is legitimate.
 
 ## 8. Open questions (not yet decided — ask, do not assume)
 
-- Proof-of-concept front end: web or raylib.
 - VR engine: Unreal, Unity or Godot, and whether OpenXR directly is viable.
-- Server ↔ client protocol, and whether the "server" is a process at all or
-  merely a library boundary at first.
-- Scope of bodies: Sun + Moon + naked-eye planets, or more.
-- The real shape of the library API — the current `MoonSpike` is scaffolding and
-  says so.
+- Scope of bodies: Sun + Moon only so far; the naked-eye planets are additive.
+- Verifying the star catalogue: 93 of the 100 positions are still unchecked, and
+  looking at the screen cannot settle it. See 0004 and 0005.
+
+Decided since this list was written:
+
+- **Front end: raylib**, not WebGL (0005).
+- **No server process, for now.** `OrreryVisualizer` links the library directly, so
+  there is no protocol. `OrrerySimulationServer` is frozen at its command-line form
+  — useful as an oracle, not to be built out until something actually needs a
+  separate process. Do not start writing a protocol.
+- **The library API is no longer scaffolding** (0003). It is what an engine binding
+  would link, and the visualizer already treats it that way.
